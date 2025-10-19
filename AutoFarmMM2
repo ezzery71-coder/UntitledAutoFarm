@@ -1,0 +1,343 @@
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local LocalPlayer = Players.LocalPlayer
+
+-- Persistent flying state
+local flying = false
+local flightCoroutine = nil
+local flySpeed = 25 -- Default speed
+
+local MIN_SPEED = 16
+local MAX_SPEED = 25
+
+-- Utility: Wait for at least one coin part to exist
+function waitForCoinPart()
+	while true do
+		local coins = findAllCoinParts(Workspace)
+		if #coins > 0 then
+			return coins
+		end
+		local coinFound = false
+		local function onCoin(child)
+			if child:IsA("Part") and child.Name == "Coin_Server" then
+				coinFound = true
+			end
+		end
+		local conn1 = Workspace.ChildAdded:Connect(onCoin)
+		local conn2 = Workspace.DescendantAdded:Connect(onCoin)
+		repeat
+			task.wait(0.5)
+			coins = findAllCoinParts(Workspace)
+			if #coins > 0 then
+				coinFound = true
+			end
+		until coinFound or not flying
+		conn1:Disconnect()
+		conn2:Disconnect()
+		if not flying then
+			return {}
+		end
+		return findAllCoinParts(Workspace)
+	end
+end
+
+-- UI Setup function (so it can be called on respawn)
+local function setupUI()
+	-- Remove old UI if exists
+	local oldGui = LocalPlayer.PlayerGui:FindFirstChild("CoinCheatUI")
+	if oldGui then
+		oldGui:Destroy()
+	end
+
+	local ScreenGui = Instance.new("ScreenGui")
+	ScreenGui.Name = "CoinCheatUI"
+	ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+	local InfoFrame = Instance.new("Frame")
+	InfoFrame.Size = UDim2.new(0, 260, 0, 80)
+	InfoFrame.Position = UDim2.new(0.5, -130, 0.15, 0)
+	InfoFrame.BackgroundColor3 = Color3.fromRGB(245, 245, 245)
+	InfoFrame.BorderSizePixel = 0
+	InfoFrame.Parent = ScreenGui
+
+	local InfoCorner = Instance.new("UICorner")
+	InfoCorner.CornerRadius = UDim.new(0, 18)
+	InfoCorner.Parent = InfoFrame
+
+	local TitleLabel = Instance.new("TextLabel")
+	TitleLabel.Size = UDim2.new(1, 0, 0, 32)
+	TitleLabel.Position = UDim2.new(0, 0, 0, 4)
+	TitleLabel.BackgroundTransparency = 1
+	TitleLabel.Text = "Script By - UntitledSoft_1"
+	TitleLabel.Font = Enum.Font.GothamBold
+	TitleLabel.TextColor3 = Color3.fromRGB(60, 180, 255)
+	TitleLabel.TextSize = 22
+	TitleLabel.Parent = InfoFrame
+
+	local SubLabel = Instance.new("TextLabel")
+	SubLabel.Size = UDim2.new(1, 0, 0, 24)
+	SubLabel.Position = UDim2.new(0, 0, 0, 38)
+	SubLabel.BackgroundTransparency = 1
+	SubLabel.Text = "t.me/HazkScript"
+	SubLabel.Font = Enum.Font.Gotham
+	SubLabel.TextColor3 = Color3.fromRGB(40, 120, 180)
+	SubLabel.TextSize = 18
+	SubLabel.Parent = InfoFrame
+
+	local ProgressBarBG = Instance.new("Frame")
+	ProgressBarBG.Size = UDim2.new(0.9, 0, 0, 12)
+	ProgressBarBG.Position = UDim2.new(0.05, 0, 1, -18)
+	ProgressBarBG.BackgroundColor3 = Color3.fromRGB(220, 220, 220)
+	ProgressBarBG.BorderSizePixel = 0
+	ProgressBarBG.Parent = InfoFrame
+
+	local ProgressBarCorner = Instance.new("UICorner")
+	ProgressBarCorner.CornerRadius = UDim.new(0, 6)
+	ProgressBarCorner.Parent = ProgressBarBG
+
+	local ProgressBarFill = Instance.new("Frame")
+	ProgressBarFill.Size = UDim2.new(0, 0, 1, 0)
+	ProgressBarFill.Position = UDim2.new(0, 0, 0, 0)
+	ProgressBarFill.BackgroundColor3 = Color3.fromRGB(60, 180, 255)
+	ProgressBarFill.BorderSizePixel = 0
+	ProgressBarFill.Parent = ProgressBarBG
+
+	local ProgressFillCorner = Instance.new("UICorner")
+	ProgressFillCorner.CornerRadius = UDim.new(0, 6)
+	ProgressFillCorner.Parent = ProgressBarFill
+
+	-- Speed UI
+	local SpeedLabel = Instance.new("TextLabel")
+	SpeedLabel.Size = UDim2.new(0, 200, 0, 24)
+	SpeedLabel.Position = UDim2.new(0.5, -100, 0.65, -54)
+	SpeedLabel.BackgroundTransparency = 1
+	SpeedLabel.Text = "Скорость полёта: " .. tostring(flySpeed)
+	SpeedLabel.Font = Enum.Font.GothamSemibold
+	SpeedLabel.TextColor3 = Color3.fromRGB(60, 180, 255)
+	SpeedLabel.TextSize = 18
+	SpeedLabel.Parent = ScreenGui
+
+	local SpeedSliderBG = Instance.new("Frame")
+	SpeedSliderBG.Size = UDim2.new(0, 200, 0, 16)
+	SpeedSliderBG.Position = UDim2.new(0.5, -100, 0.65, -28)
+	SpeedSliderBG.BackgroundColor3 = Color3.fromRGB(220, 220, 220)
+	SpeedSliderBG.BorderSizePixel = 0
+	SpeedSliderBG.Parent = ScreenGui
+
+	local SpeedSliderCorner = Instance.new("UICorner")
+	SpeedSliderCorner.CornerRadius = UDim.new(0, 8)
+	SpeedSliderCorner.Parent = SpeedSliderBG
+
+	local SpeedSliderFill = Instance.new("Frame")
+	SpeedSliderFill.Size = UDim2.new((flySpeed-MIN_SPEED)/(MAX_SPEED-MIN_SPEED), 0, 1, 0)
+	SpeedSliderFill.Position = UDim2.new(0, 0, 0, 0)
+	SpeedSliderFill.BackgroundColor3 = Color3.fromRGB(60, 180, 255)
+	SpeedSliderFill.BorderSizePixel = 0
+	SpeedSliderFill.Parent = SpeedSliderBG
+
+	local SpeedSliderFillCorner = Instance.new("UICorner")
+	SpeedSliderFillCorner.CornerRadius = UDim.new(0, 8)
+	SpeedSliderFillCorner.Parent = SpeedSliderFill
+
+	local SpeedSliderButton = Instance.new("TextButton")
+	SpeedSliderButton.Size = UDim2.new(1, 0, 1, 0)
+	SpeedSliderButton.Position = UDim2.new(0, 0, 0, 0)
+	SpeedSliderButton.BackgroundTransparency = 1
+	SpeedSliderButton.Text = ""
+	SpeedSliderButton.Parent = SpeedSliderBG
+
+	SpeedSliderButton.MouseButton1Down:Connect(function(x, y)
+		local inputConn
+		inputConn = game:GetService("UserInputService").InputChanged:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseMovement then
+				local relX = math.clamp(input.Position.X - SpeedSliderBG.AbsolutePosition.X, 0, SpeedSliderBG.AbsoluteSize.X)
+				local percent = relX / SpeedSliderBG.AbsoluteSize.X
+				local newSpeed = math.floor(MIN_SPEED + percent * (MAX_SPEED-MIN_SPEED) + 0.5)
+				flySpeed = math.clamp(newSpeed, MIN_SPEED, MAX_SPEED)
+				SpeedLabel.Text = "Скорость полёта: " .. tostring(flySpeed)
+				SpeedSliderFill.Size = UDim2.new((flySpeed-MIN_SPEED)/(MAX_SPEED-MIN_SPEED), 0, 1, 0)
+			end
+		end)
+		local function release()
+			if inputConn then
+				inputConn:Disconnect()
+			end
+		end
+		local releaseConn
+		releaseConn = game:GetService("UserInputService").InputEnded:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+				release()
+				releaseConn:Disconnect()
+			end
+		end)
+	end)
+
+	local Button = Instance.new("TextButton")
+	Button.Size = UDim2.new(0, 200, 0, 50)
+	Button.Position = UDim2.new(0.5, -100, 0.8, 0)
+	Button.Text = flying and "Stop Fly" or "Start Fly"
+	Button.Parent = ScreenGui
+
+	Button.BackgroundColor3 = Color3.fromRGB(60, 180, 255)
+	Button.BorderSizePixel = 0
+	Button.AutoButtonColor = true
+	Button.Font = Enum.Font.GothamSemibold
+	Button.TextColor3 = Color3.fromRGB(255, 255, 255)
+	Button.TextSize = 22
+
+	local UICorner = Instance.new("UICorner")
+	UICorner.CornerRadius = UDim.new(0, 16)
+	UICorner.Parent = Button
+
+	local UIStroke = Instance.new("UIStroke")
+	UIStroke.Thickness = 2
+	UIStroke.Color = Color3.fromRGB(40, 120, 180)
+	UIStroke.Parent = Button
+
+	local function animateProgressBar(duration)
+		local startTime = tick()
+		local endTime = startTime + duration
+		while tick() < endTime do
+			local elapsed = tick() - startTime
+			local percent = math.clamp(elapsed / duration, 0, 1)
+			ProgressBarFill.Size = UDim2.new(percent, 0, 1, 0)
+			task.wait()
+		end
+		ProgressBarFill.Size = UDim2.new(1, 0, 1, 0)
+	end
+
+	local function showStartupInfo()
+		InfoFrame.Visible = true
+		animateProgressBar(5)
+		InfoFrame.Visible = false
+	end
+
+	coroutine.wrap(showStartupInfo)()
+
+	-- Button logic
+	Button.MouseButton1Click:Connect(function()
+		local character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+		local coinParts = findAllCoinParts(Workspace)
+		if not character then return end
+
+		if not flying then
+			flying = true
+			Button.Text = "Stop Fly"
+			flightCoroutine = coroutine.create(function()
+				flyToNearestParts(character)
+			end)
+			coroutine.resume(flightCoroutine)
+		else
+			flying = false
+			Button.Text = "Start Fly"
+			-- The coroutine will exit on next loop since flying is now false
+		end
+	end)
+end
+
+-- Recursive search for all coin parts ("Coin" or "Coin_Server")
+function findAllCoinParts(parent, result)
+	result = result or {}
+	for i, child in parent:GetChildren() do
+		if child:IsA("Part") and (child.Name == "Coin" or child.Name == "Coin_Server") then
+			table.insert(result, child)
+		else
+			findAllCoinParts(child, result)
+		end
+	end
+	return result
+end
+
+-- Noclip function: disables collisions for all character parts
+function enableNoclip(character)
+	for i, part in character:GetDescendants() do
+		if part:IsA("BasePart") then
+			part.CanCollide = false
+		end
+	end
+end
+
+-- Helper: check if close enough to "touch" the part
+function isTouching(character, part)
+	local charCFrame = character:GetPivot()
+	local partCFrame = part:GetPivot()
+	local distance = (charCFrame.Position - partCFrame.Position).Magnitude
+	return distance < 5
+end
+
+-- Find nearest unvisited coin part
+function findNearestPart(character, parts, visited)
+	local charPos = character:GetPivot().Position
+	local nearestPart = nil
+	local nearestDist = math.huge
+	for i, part in parts do
+		if not visited[part] and part and part.Parent then
+			local dist = (charPos - part:GetPivot().Position).Magnitude
+			if dist < nearestDist then
+				nearestDist = dist
+				nearestPart = part
+			end
+		end
+	end
+	return nearestPart
+end
+
+-- Infinite fly function: always fly to nearest unvisited part, wait for new coins if none
+function flyToNearestParts(character)
+	local visited = {}
+	while true do
+		if not flying then break end
+		local coinParts = findAllCoinParts(Workspace)
+		local targetPart = findNearestPart(character, coinParts, visited)
+		if not targetPart then
+			-- Wait for new coins to spawn
+			local newCoins = waitForCoinPart()
+			if not flying then break end
+			-- Reset visited if all coins are gone (so it can collect new ones)
+			visited = {}
+			continue
+		end
+		while flying and targetPart and targetPart.Parent do
+			enableNoclip(character)
+			local currentCFrame = character:GetPivot()
+			local targetPosition = targetPart:GetPivot().Position + Vector3.new(0, 0.5, 0) -- Lower altitude (was 3)
+			local direction = (targetPosition - currentCFrame.Position)
+			local distance = direction.Magnitude
+			if distance > 1 then
+				local moveStep = direction.Unit * (flySpeed * task.wait())
+				local newPosition = currentCFrame.Position + moveStep
+				-- Keep the character upright and preserve current orientation (do not look at the coin)
+				local _, _, _, r00, r01, r02, r10, r11, r12, r20, r21, r22 = currentCFrame:GetComponents()
+				local newCFrame = CFrame.new(newPosition) * CFrame.fromMatrix(Vector3.new(), Vector3.new(r00, r01, r02), Vector3.new(r10, r11, r12), Vector3.new(r20, r21, r22))
+				character:PivotTo(newCFrame)
+			else
+				break
+			end
+			-- If the coin disappears, break and find a new one
+			if not targetPart or not targetPart.Parent then
+				break
+			end
+		end
+		visited[targetPart] = true
+		task.wait(0.2)
+	end
+	-- Only set flying to false if user pressed Stop Fly
+	local gui = LocalPlayer.PlayerGui:FindFirstChild("CoinCheatUI")
+	if gui and gui:FindFirstChildWhichIsA("TextButton") then
+		gui:FindFirstChildWhichIsA("TextButton").Text = "Start Fly"
+	end
+end
+
+-- Setup UI on script start
+setupUI()
+
+-- Listen for character respawn to re-setup UI and resume flying if needed
+LocalPlayer.CharacterAdded:Connect(function(character)
+	setupUI()
+	if flying then
+		flightCoroutine = coroutine.create(function()
+			flyToNearestParts(character)
+		end)
+		coroutine.resume(flightCoroutine)
+	end
+end)
